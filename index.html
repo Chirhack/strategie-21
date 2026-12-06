@@ -53,6 +53,15 @@
   }
   .icon-btn svg { width: 20px; height: 20px; }
   .tools { display: flex; gap: 8px; }
+  .icon-btn.timer { width: auto; padding: 0 10px; gap: 5px; display: flex; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .icon-btn.timer svg { width: 18px; height: 18px; }
+  .icon-btn.timer.on { color: var(--text); border-color: var(--ok); }
+
+  /* Chrono */
+  .timebar { height: 5px; margin: 4px 18px 0; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .timebar i { display: block; height: 100%; background: var(--ok); transform-origin: left; transition: background .2s; }
+  .timebar i.low { background: var(--ko); }
+  .timebar.off { visibility: hidden; }
 
   /* Table */
   main {
@@ -159,6 +168,9 @@
     <b id="err">0</b><span id="sub">erreur · 0 main</span>
   </div>
   <div class="tools">
+    <button class="icon-btn timer" id="timerBtn" aria-label="Chrono" title="Chrono : temps pour répondre">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg><span id="timerLbl"></span>
+    </button>
     <button class="icon-btn" id="resetTop" aria-label="Remettre le compteur à zéro" title="Remettre à zéro">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
     </button>
@@ -167,6 +179,7 @@
     </button>
   </div>
 </header>
+<div class="timebar" id="timebar"><i id="timefill"></i></div>
 
 <main>
   <section>
@@ -226,6 +239,7 @@
   // ---------- état sauvegardé ----------
   let st = { errors: 0, answered: 0, streak: 0, best: 0, miss: {} };
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) st = Object.assign(st, s); } catch (e) {}
+  if (st.timer === undefined) st.timer = 5; // secondes par main, 0 = sans chrono
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 
   // ---------- tirage d'une case ----------
@@ -293,6 +307,41 @@
       (st.streak >= 5 ? ` · série ${st.streak}` : '');
   }
 
+  // ---------- chrono ----------
+  const TIMES = [0, 10, 5, 3];
+  let tLeft = 0, tEnd = 0, tRaf = 0;
+  function showTimerSetting() {
+    $('timerLbl').textContent = st.timer ? `${st.timer} s` : 'off';
+    $('timerBtn').classList.toggle('on', !!st.timer);
+    $('timebar').classList.toggle('off', !st.timer);
+  }
+  function tick() {
+    const left = tEnd - performance.now();
+    const p = Math.max(0, left / (st.timer * 1000));
+    const f = $('timefill');
+    f.style.transform = `scaleX(${p})`;
+    f.classList.toggle('low', p < 0.34);
+    if (left <= 0) { tRaf = 0; tLeft = 0; answer(null); return; }
+    tRaf = requestAnimationFrame(tick);
+  }
+  function stopTimer() { cancelAnimationFrame(tRaf); tRaf = 0; tLeft = 0; }
+  function pauseTimer() {
+    if (!tRaf) return;
+    cancelAnimationFrame(tRaf); tRaf = 0;
+    tLeft = Math.max(1, tEnd - performance.now());
+  }
+  function resumeTimer() {
+    if (tRaf || !tLeft || locked || !st.timer) return;
+    tEnd = performance.now() + tLeft; tick();
+  }
+  function startTimer() {
+    stopTimer();
+    $('timefill').style.transform = 'scaleX(1)'; $('timefill').classList.remove('low');
+    if (!st.timer || locked) return;
+    tLeft = st.timer * 1000; resumeTimer();
+  }
+  const busy = () => $('sheet').classList.contains('show') || $('feedback').classList.contains('show');
+
   function next() {
     current = pick(); lastKey = keyOf(current);
     const dealer = $('dealer'), player = $('player');
@@ -307,17 +356,21 @@
     });
     $('feedback').classList.remove('show');
     locked = false;
+    startTimer();
   }
 
+  // a = null : temps écoulé (compte comme une erreur)
   function answer(a) {
     if (locked || !current) return;
-    const btn = btns.find(b => b.dataset.a === a);
-    if (!btn || btn.disabled) return;
+    const timeout = a === null;
+    const btn = timeout ? null : btns.find(b => b.dataset.a === a);
+    if (!timeout && (!btn || btn.disabled)) return;
     locked = true;
+    stopTimer();
     const good = S.action(current.kind, current.row, current.up);
     const k = keyOf(current);
     st.answered++;
-    if (a === good) {
+    if (!timeout && a === good) {
       st.streak++; st.best = Math.max(st.best, st.streak);
       if (st.miss[k]) { st.miss[k]--; if (!st.miss[k]) delete st.miss[k]; }
       btn.classList.add('right');
@@ -328,12 +381,12 @@
     } else {
       st.errors++; st.streak = 0;
       st.miss[k] = Math.min(3, (st.miss[k] || 0) + 2);
-      btn.classList.add('wrong');
+      if (btn) btn.classList.add('wrong');
       btns.forEach(b => { if (b.dataset.a === good) b.classList.add('right'); else if (b !== btn) b.classList.add('dim'); });
       if (navigator.vibrate) navigator.vibrate(60);
       const e = $('err'); e.classList.add('bump'); setTimeout(() => e.classList.remove('bump'), 160);
       $('question').textContent = '';
-      $('fbTitle').innerHTML = `Il fallait <em>${NAMES[good]}</em>`;
+      $('fbTitle').innerHTML = (timeout ? 'Temps écoulé ! ' : '') + `Il fallait <em>${NAMES[good]}</em>`;
       $('fbText').textContent = S.explain(current.kind, current.row, current.up);
       $('feedback').classList.add('show');
       save(); render();
@@ -360,6 +413,7 @@
       const td = document.querySelector(`td[data-k="${keyOf(current)}"]`);
       if (td) { td.classList.add('cur'); }
     }
+    pauseTimer();
     $('sheet').classList.add('show');
     const cur = document.querySelector('td.cur');
     if (cur) cur.scrollIntoView({ block: 'center' });
@@ -370,29 +424,40 @@
   $('fbNext').addEventListener('click', next);
   $('fbChart').addEventListener('click', openChart);
   $('openChart').addEventListener('click', openChart);
-  $('closeChart').addEventListener('click', () => $('sheet').classList.remove('show'));
+  function closeChart() { $('sheet').classList.remove('show'); resumeTimer(); }
+  $('closeChart').addEventListener('click', closeChart);
+  $('timerBtn').addEventListener('click', () => {
+    st.timer = TIMES[(TIMES.indexOf(st.timer) + 1) % TIMES.length];
+    save(); showTimerSetting();
+    if (!locked && !busy()) startTimer(); else stopTimer();
+  });
+  // Pause du chrono quand l'app passe en arrière-plan
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseTimer(); else if (!busy()) resumeTimer();
+  });
   function resetAll() {
-    if (!confirm('Remettre le compteur d\'erreurs à zéro ?')) return;
-    st = { errors: 0, answered: 0, streak: 0, best: 0, miss: {} };
+    pauseTimer();
+    if (!confirm('Remettre le compteur d\'erreurs à zéro ?')) { if (!busy()) resumeTimer(); return; }
+    st = { errors: 0, answered: 0, streak: 0, best: 0, miss: {}, timer: st.timer };
     save(); render(); $('sheet').classList.remove('show'); $('feedback').classList.remove('show'); next();
   }
   $('reset').addEventListener('click', resetAll);
   $('resetTop').addEventListener('click', resetAll);
   document.addEventListener('keydown', e => {
-    if ($('sheet').classList.contains('show')) { if (e.key === 'Escape') $('sheet').classList.remove('show'); return; }
+    if ($('sheet').classList.contains('show')) { if (e.key === 'Escape') closeChart(); return; }
     if ($('feedback').classList.contains('show')) { if (e.key === 'Enter' || e.key === ' ') next(); return; }
     const m = { t: 'H', r: 'S', d: 'D', s: 'P' }[e.key.toLowerCase()];
     if (m) answer(m);
   });
 
-  buildTables(); render(); next();
+  buildTables(); render(); showTimerSetting(); next();
 
   // App Android : le bouton retour ferme d'abord le tableau, puis la correction, puis quitte.
   const native = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
   const AppPlugin = native && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if (AppPlugin) {
     AppPlugin.addListener('backButton', () => {
-      if ($('sheet').classList.contains('show')) $('sheet').classList.remove('show');
+      if ($('sheet').classList.contains('show')) closeChart();
       else if ($('feedback').classList.contains('show')) next();
       else AppPlugin.exitApp();
     });
