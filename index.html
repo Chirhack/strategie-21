@@ -317,13 +317,14 @@
   }
   function tick() {
     const left = tEnd - performance.now();
-    const p = Math.max(0, left / (st.timer * 1000));
+    const p = Math.min(1, Math.max(0, left / (st.timer * 1000)));
     const f = $('timefill');
     f.style.transform = `scaleX(${p})`;
     f.classList.toggle('low', p < 0.34);
     if (left <= 0) { tRaf = 0; tLeft = 0; answer(null); return; }
     tRaf = requestAnimationFrame(tick);
   }
+  const DEAL_MS = 320; // durée de l'animation des cartes : le chrono part une fois les cartes posées
   function stopTimer() { cancelAnimationFrame(tRaf); tRaf = 0; tLeft = 0; }
   function pauseTimer() {
     if (!tRaf) return;
@@ -338,7 +339,8 @@
     stopTimer();
     $('timefill').style.transform = 'scaleX(1)'; $('timefill').classList.remove('low');
     if (!st.timer || locked) return;
-    tLeft = st.timer * 1000; resumeTimer();
+    // La barre reste pleine pendant l'animation des cartes, puis le vrai décompte commence.
+    tLeft = st.timer * 1000 + DEAL_MS; resumeTimer();
   }
   const busy = () => $('sheet').classList.contains('show') || $('feedback').classList.contains('show');
 
