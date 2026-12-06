@@ -159,6 +159,9 @@
     <b id="err">0</b><span id="sub">erreur · 0 main</span>
   </div>
   <div class="tools">
+    <button class="icon-btn" id="resetTop" aria-label="Remettre le compteur à zéro" title="Remettre à zéro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+    </button>
     <button class="icon-btn" id="openChart" aria-label="Voir le tableau">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
     </button>
@@ -368,11 +371,13 @@
   $('fbChart').addEventListener('click', openChart);
   $('openChart').addEventListener('click', openChart);
   $('closeChart').addEventListener('click', () => $('sheet').classList.remove('show'));
-  $('reset').addEventListener('click', () => {
+  function resetAll() {
     if (!confirm('Remettre le compteur d\'erreurs à zéro ?')) return;
     st = { errors: 0, answered: 0, streak: 0, best: 0, miss: {} };
-    save(); render(); $('sheet').classList.remove('show'); next();
-  });
+    save(); render(); $('sheet').classList.remove('show'); $('feedback').classList.remove('show'); next();
+  }
+  $('reset').addEventListener('click', resetAll);
+  $('resetTop').addEventListener('click', resetAll);
   document.addEventListener('keydown', e => {
     if ($('sheet').classList.contains('show')) { if (e.key === 'Escape') $('sheet').classList.remove('show'); return; }
     if ($('feedback').classList.contains('show')) { if (e.key === 'Enter' || e.key === ' ') next(); return; }
